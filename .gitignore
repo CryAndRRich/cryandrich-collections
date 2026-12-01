@@ -36,3 +36,7 @@ cache.json
 
 lanms.py
 !.github/*
+!kits_dasan/diagrams/assets/*.jpg
+kits_dasan/prototype/.venv/
+kits_dasan/prototype/.pytest_cache/
+kits_dasan/prototype/*.db

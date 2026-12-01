@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DASAN Rollout Live</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1f2630;
+    --border: #2d3540;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --pending: #3a4350;
+    --downloading: #3b82f6;
+    --installing: #f59e0b;
+    --verifying: #a855f7;
+    --success: #22c55e;
+    --rolled: #ef4444;
+    --failed: #be123c;
+    --timeout: #64748b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: 20px 24px 28px;
+    min-height: 100vh;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+          font-size: 12.5px; font-weight: 600; background: var(--panel-2); border: 1px solid var(--border); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .live .dot { background: var(--success); animation: blink 1.4s infinite; }
+  .down .dot { background: var(--rolled); }
+  @keyframes blink { 50% { opacity: .25; } }
+  .spacer { flex: 1; }
+  .clock { font-variant-numeric: tabular-nums; text-align: right; }
+  .clock b { font-size: 20px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .kpi .label { color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .5px; }
+  .kpi .value { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 4px; }
+  .kpi .hint { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .meter { height: 6px; background: var(--panel-2); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .meter > div { height: 100%; background: var(--downloading); width: 0; transition: width .4s; }
+  .meter.full > div { background: var(--installing); }
+
+  .progress { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--pending); margin-bottom: 6px; }
+  .progress > div { height: 100%; transition: width .5s; }
+  .progress-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .panel h2 { font-size: 14px; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+  .waves { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+  .grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; }
+  .cell { position: relative; aspect-ratio: 1.25; border-radius: 8px; background: var(--pending);
+          display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px;
+          font-variant-numeric: tabular-nums; color: #fff; transition: background-color .35s, transform .2s;
+          border: 2px solid transparent; cursor: default; }
+  .cell.offline { opacity: .45; }
+  .cell.flash { animation: pop .6s; }
+  @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.14); box-shadow: 0 0 0 4px rgba(255,255,255,.25); } 100% { transform: scale(1); } }
+  .cell .bank { position: absolute; right: 5px; bottom: 3px; font-size: 10.5px; font-weight: 600; opacity: .85; }
+  .cell .wave { position: absolute; left: 5px; top: 3px; font-size: 10px; font-weight: 600; opacity: .7; }
+  .cell .retry { position: absolute; right: 4px; top: 3px; font-size: 10.5px; background: rgba(0,0,0,.45);
+                 padding: 0 4px; border-radius: 4px; }
+  .s-PENDING { background: var(--pending); }
+  .s-DOWNLOADING { background: var(--downloading); }
+  .s-INSTALLING { background: var(--installing); color: #1b1300; }
+  .s-VERIFYING { background: var(--verifying); }
+  .s-SUCCESS { background: var(--success); color: #04230f; }
+  .s-ROLLED_BACK { background: var(--rolled); }
+  .s-FAILED { background: var(--failed); }
+  .s-TIMEOUT { background: var(--timeout); border-style: dashed; border-color: #cbd5e1; }
+  .s-DOWNLOADING, .s-INSTALLING, .s-VERIFYING { animation: working 1.6s ease-in-out infinite; }
+  @keyframes working { 50% { filter: brightness(1.25); } }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; margin-top: 14px; }
+
+  .log { list-style: none; margin: 0; padding: 0; max-height: 560px; overflow-y: auto; font-size: 13.5px; }
+  .log li { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .log li:last-child { border-bottom: 0; }
+  .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log .who { font-weight: 650; }
+  .log .new { animation: fadein .5s; }
+  @keyframes fadein { from { background: rgba(255,255,255,.08); } to { background: transparent; } }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 0 6px; border-radius: 4px; margin-right: 4px; color: #fff; }
+  .empty { color: var(--muted); font-size: 13.5px; }
+  .log li.empty { display: block; }
+
+  .banner { display: none; background: #3b0d0d; border: 1px solid var(--rolled); color: #fecaca; padding: 8px 12px;
+            border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+  .banner.show { display: block; }
+
+  @media (max-width: 1100px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    body { padding: 14px 16px; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .clock { text-align: left; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="title">DASAN Firmware Rollout · Live</h1>
+    <div class="sub" id="subtitle">Đang chờ dữ liệu từ server…</div>
+  </div>
+  <span class="pill" id="conn"><span class="dot"></span><span id="connText">Đang kết nối</span></span>
+  <span class="pill" id="campaignStatus">—</span>
+  <div class="spacer"></div>
+  <div class="clock">
+    <div class="sub">Thời gian mô phỏng</div>
+    <b id="clock">00:00</b> <span class="sub" id="clockReal"></span>
+  </div>
+</header>
+
+<div class="banner" id="banner">Mất kết nối tới server. Kiểm tra terminal đang chạy demo.sh.</div>
+
+<section class="kpis">
+  <div class="kpi"><div class="label">Thành công</div><div class="value" id="kSuccess" style="color:var(--success)">0</div><div class="hint" id="kSuccessPct">0%</div></div>
+  <div class="kpi"><div class="label">Đang cập nhật</div><div class="value" id="kActive" style="color:var(--downloading)">0</div><div class="hint" id="kActiveHint">tải · cài · kiểm tra</div></div>
+  <div class="kpi"><div class="label">Rolled back</div><div class="value" id="kRolled" style="color:var(--rolled)">0</div><div class="hint">Watchdog về Bank A</div></div>
+  <div class="kpi"><div class="label">Failed / Timeout</div><div class="value" id="kFailed" style="color:#fb7185">0</div><div class="hint" id="kFailedHint">—</div></div>
+  <div class="kpi"><div class="label">Lượt retry</div><div class="value" id="kRetry">0</div><div class="hint">backoff 1′ → 5′ → 15′</div></div>
+  <div class="kpi"><div class="label">Slot tải đồng thời</div><div class="value" id="kSlots">0 / 0</div><div class="meter" id="slotMeter"><div></div></div></div>
+</section>
+
+<div class="progress" id="progress"></div>
+<div class="progress-legend" id="progressLegend"></div>
+
+<main>
+  <section class="panel">
+    <h2>Thiết bị <span id="deviceCount"></span></h2>
+    <div class="waves" id="waves"></div>
+    <div class="grid" id="grid"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section class="panel">
+    <h2>Sự kiện</h2>
+    <ul class="log" id="log"><li class="empty">Chưa có sự kiện. Các thiết bị sẽ check-in sau vài giây…</li></ul>
+  </section>
+</main>
+
+<script>
+(() => {
+  const POLL_MS = 700;
+  const IN_PROGRESS = ["DOWNLOADING", "INSTALLING", "VERIFYING"];
+  const ORDER = ["SUCCESS", "DOWNLOADING", "INSTALLING", "VERIFYING", "ROLLED_BACK", "FAILED", "TIMEOUT", "PENDING"];
+  const LABEL = {
+    PENDING: "Chờ", DOWNLOADING: "Đang tải", INSTALLING: "Đang cài", VERIFYING: "Kiểm tra sau reboot",
+    SUCCESS: "Thành công", ROLLED_BACK: "Rolled back", FAILED: "Failed", TIMEOUT: "Timeout"
+  };
+  const COLOR = {
+    PENDING: "var(--pending)", DOWNLOADING: "var(--downloading)", INSTALLING: "var(--installing)",
+    VERIFYING: "var(--verifying)", SUCCESS: "var(--success)", ROLLED_BACK: "var(--rolled)",
+    FAILED: "var(--failed)", TIMEOUT: "var(--timeout)"
+  };
+  const $ = (id) => document.getElementById(id);
+  const cells = new Map();
+  let prev = null;
+  let clockBase = null;
+  let timeScale = 1;
+  let logEmpty = true;
+
+  function otherBank(p) { return p === "A" ? "B" : "A"; }
+
+  function shortSerial(s) { const m = s.match(/(\d+)$/); return m ? m[1] : s; }
+
+  function fmtClock(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  function buildLegend() {
+    $("legend").innerHTML = ORDER.map(s => `<span><span class="sw" style="background:${COLOR[s]}"></span>${LABEL[s]}</span>`).join("")
+      + `<span>· góc trên trái: wave · góc dưới phải: bank đang chạy · ↻n: lượt thử</span>`;
+  }
+
+  function addEvent(serial, status, text) {
+    const log = $("log");
+    if (logEmpty) { log.innerHTML = ""; logEmpty = false; }
+    const li = document.createElement("li");
+    li.className = "new";
+    const now = new Date();
+    const t = now.toTimeString().slice(0, 8);
+    li.innerHTML = `<time>${t}</time><div><span class="tag" style="background:${COLOR[status]}">${LABEL[status]}</span>`
+      + `<span class="who">${serial}</span> ${text}</div>`;
+    log.prepend(li);
+    while (log.children.length > 120) log.lastChild.remove();
+  }
+
+  function describe(before, d, target) {
+    const from = before.status, to = d.status;
+    if (to === "PENDING" && d.attemptCount > before.attemptCount)
+      return `lỗi ${d.errorCode || ""} → chờ retry theo backoff (lượt ${d.attemptCount})`;
+    if (from === to && d.attemptCount === before.attemptCount) return null;
+    switch (to) {
+      case "DOWNLOADING": return `check-in nhận task, tải firmware ${target} từ CDN (lượt ${d.attemptCount})`;
+      case "INSTALLING": return `tải xong, SHA-256 khớp → ghi vào Bank ${otherBank(d.activePartition)}, trả slot tải`;
+      case "VERIFYING": return `reboot vào Bank ${otherBank(d.activePartition)}, Watchdog theo dõi`;
+      case "SUCCESS": return `boot OK → chạy ${d.currentVersion || target} trên Bank ${d.activePartition}`;
+      case "ROLLED_BACK": return `boot lỗi 3 lần → Watchdog quay về Bank ${d.activePartition}, không retry`;
+      case "FAILED": return d.errorCode === "INCOMPATIBLE"
+        ? `firmware ${d.currentVersion} quá cũ, không đủ minRequiredVersion`
+        : `hết lượt thử (${d.errorCode || "lỗi"})`;
+      case "TIMEOUT": return d.errorCode === "WAVE_DEADLINE_EXCEEDED"
+        ? "wave quá hạn chót khi task chưa bắt đầu → TIMEOUT, không retry"
+        : "im lặng quá ngưỡng heartbeat → Sweeper đánh TIMEOUT";
+      default: return `${from} → ${to}`;
+    }
+  }
+
+  function renderGrid(devices) {
+    const grid = $("grid");
+    if (cells.size !== devices.length) {
+      grid.innerHTML = "";
+      cells.clear();
+      for (const d of devices) {
+        const el = document.createElement("div");
+        el.className = "cell";
+        el.innerHTML = `<span class="wave"></span><span class="num"></span><span class="retry" hidden></span><span class="bank"></span>`;
+        grid.appendChild(el);
+        cells.set(d.serialNo, el);
+      }
+    }
+    for (const d of devices) {
+      const el = cells.get(d.serialNo);
+      const cls = `cell s-${d.status}${d.connectivity === "OFFLINE" && d.status === "PENDING" ? " offline" : ""}`;
+      if (el.dataset.cls !== cls) {
+        const changed = el.dataset.status && el.dataset.status !== d.status;
+        el.className = cls;
+        el.dataset.cls = cls;
+        if (changed) { void el.offsetWidth; el.classList.add("flash"); }
+      }
+      el.dataset.status = d.status;
+      el.querySelector(".num").textContent = shortSerial(d.serialNo);
+      el.querySelector(".wave").textContent = "W" + d.waveOrder;
+      el.querySelector(".bank").textContent = d.activePartition;
+      const r = el.querySelector(".retry");
+      if (d.attemptCount > 1) { r.hidden = false; r.textContent = "↻" + d.attemptCount; } else { r.hidden = true; }
+      el.title = `${d.serialNo}\nTrạng thái: ${LABEL[d.status]}\nLượt thử: ${d.attemptCount}`
+        + `\nFirmware: ${d.currentVersion} · Bank ${d.activePartition}\nKết nối: ${d.connectivity}`
+        + (d.errorCode ? `\nLỗi: ${d.errorCode}` : "");
+    }
+  }
+
+  function render(st) {
+    timeScale = st.timeScale || 1;
+    if (!st.campaign) { $("subtitle").textContent = "Chưa có campaign trong DB. Chạy seed trước."; return; }
+    const c = st.campaign, devices = st.devices, n = devices.length || 1, counts = st.counts;
+    $("title").textContent = c.name;
+    $("subtitle").textContent = `Firmware đích ${c.targetVersion} · ${devices.length} thiết bị · ngưỡng lỗi ${c.failureThresholdPercent}% · tua nhanh ×${timeScale}`;
+    $("campaignStatus").textContent = "Campaign: " + c.status;
+    $("deviceCount").textContent = `(${devices.length})`;
+
+    const get = (s) => counts[s] || 0;
+    const active = IN_PROGRESS.reduce((a, s) => a + get(s), 0);
+    $("kSuccess").textContent = get("SUCCESS");
+    $("kSuccessPct").textContent = Math.round(get("SUCCESS") * 100 / n) + "% tổng số thiết bị";
+    $("kActive").textContent = active;
+    $("kActiveHint").textContent = `tải ${get("DOWNLOADING")} · cài ${get("INSTALLING")} · kiểm tra ${get("VERIFYING")}`;
+    $("kRolled").textContent = get("ROLLED_BACK");
+    $("kFailed").textContent = get("FAILED") + get("TIMEOUT");
+    const incompatible = devices.filter(d => d.errorCode === "INCOMPATIBLE").length;
+    $("kFailedHint").textContent = incompatible ? `${incompatible} không tương thích` : "timeout · hết lượt thử";
+    $("kRetry").textContent = st.retries;
+    $("kSlots").textContent = `${st.slotsUsed} / ${c.maxConcurrentDevices}`;
+    const meter = $("slotMeter");
+    meter.firstElementChild.style.width = Math.min(100, st.slotsUsed * 100 / c.maxConcurrentDevices) + "%";
+    meter.classList.toggle("full", st.slotsUsed >= c.maxConcurrentDevices);
+
+    $("progress").innerHTML = ORDER.filter(s => s !== "PENDING" && get(s))
+      .map(s => `<div title="${LABEL[s]}: ${get(s)}" style="width:${get(s) * 100 / n}%;background:${COLOR[s]}"></div>`).join("");
+    $("progressLegend").innerHTML = ORDER.filter(s => get(s))
+      .map(s => `<span><span class="sw" style="background:${COLOR[s]}"></span>${LABEL[s]}: <b>${get(s)}</b></span>`).join("");
+
+    $("waves").innerHTML = st.waves.map(w =>
+      `<span class="pill">Wave ${w.waveOrder} · ${w.rolloutPercentage}% · ${w.status} · xong ${w.done || 0}/${w.total}</span>`).join("");
+
+    renderGrid(devices);
+
+    if (prev) {
+      for (const d of devices) {
+        const before = prev.get(d.serialNo);
+        if (!before) continue;
+        const text = describe(before, d, c.targetVersion);
+        if (text) addEvent(d.serialNo, d.status, text);
+      }
+    }
+    clockBase = st.elapsedSeconds == null ? null : { elapsed: st.elapsedSeconds, at: Date.now(), running: st.running };
+    prev =new Map(devices.map(d => [d.serialNo, { status: d.status, attemptCount: d.attemptCount }]));
+  }
+
+  function tickClock() {
+    if (!clockBase) { $("clock").textContent = "00:00"; $("clockReal").textContent = ""; return; }
+    const ms = clockBase.elapsed * 1000 + (clockBase.running ? Date.now() - clockBase.at : 0);
+    $("clock").textContent = fmtClock(ms);
+    const realMin = Math.round(ms * timeScale / 60000);
+    $("clockReal").textContent = timeScale > 1 ? `≈ ${realMin} phút thật` : "";
+  }
+
+  function setConn(ok) {
+    $("conn").className = "pill " + (ok ? "live" : "down");
+    $("connText").textContent = ok ? "Live" : "Mất kết nối";
+    $("banner").classList.toggle("show", !ok);
+  }
+
+  async function poll() {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 3000);
+    try {
+      const res = await fetch("/api/dashboard/state", { cache: "no-store", signal: ctl.signal });
+      if (!res.ok) throw new Error(res.status);
+      render(await res.json());
+      setConn(true);
+    } catch (e) {
+      setConn(false);
+    } finally {
+      clearTimeout(timer);
+      setTimeout(poll, document.hidden ? 3000 : POLL_MS);
+    }
+  }
+
+  buildLegend();
+  setInterval(tickClock, 250);
+  poll();
+})();
+</script>
+</body>
+</html>
